@@ -39,8 +39,10 @@ substitutions:
   bottom_text: "fondo"               # English: "bottom"
 
   # --- Optional data from Home Assistant, shown on the display ---
-  # The last two are created by home-assistant/termo-sensor-home-assistant.yaml. Change these
-  # entity IDs to yours. If they don't exist, the display shows only the probe temperature.
+  # hot_water_entity and showers_entity are created by home-assistant/termo-sensor-home-assistant.yaml.
+  # Change these entity IDs to yours. If they don't exist, the display shows only the probe
+  # temperature.
+  heater_switch_entity: switch.termo                     # switch of the water heater, shown as ON or OFF
   power_entity: sensor.termo_potencia                    # power drawn by the water heater, in W
   hot_water_entity: sensor.temperatura_agua_caliente     # temperature of the water that comes out
   showers_entity: sensor.duchas_disponibles              # showers left
@@ -117,19 +119,25 @@ sensor:
     entity_id: ${showers_entity}
     internal: true
 
+text_sensor:
+  - platform: homeassistant
+    id: heater_switch
+    entity_id: ${heater_switch_entity}
+    internal: true
+
 # --- Display: turns on for 30 s at boot or when the PRG button is pressed ---
 i2c:
   sda: GPIO4
   scl: GPIO15
 
 font:
-  - file: "gfonts://Roboto@500"
+  - file: "gfonts://Google+Sans@500"
     id: font_medium
     size: 14
-  - file: "gfonts://Roboto@500"
+  - file: "gfonts://Google+Sans@500"
     id: font_large
     size: 40
-  - file: "gfonts://Roboto@500"
+  - file: "gfonts://Google+Sans@500"
     id: font_small
     size: 11
 
@@ -140,6 +148,12 @@ display:
     address: 0x3C
     reset_pin: GPIO16
     lambda: |-
+      // Top left: switch of the water heater. Nothing is drawn without a valid state
+      if (id(heater_switch).state == "on") {
+        it.print(0, 0, id(font_medium), TextAlign::TOP_LEFT, "ON");
+      } else if (id(heater_switch).state == "off") {
+        it.print(0, 0, id(font_medium), TextAlign::TOP_LEFT, "OFF");
+      }
       // Top right: power
       if (id(heater_power).has_state() && !std::isnan(id(heater_power).state)) {
         it.printf(127, 0, id(font_medium), TextAlign::TOP_RIGHT, "%.0f W", id(heater_power).state);

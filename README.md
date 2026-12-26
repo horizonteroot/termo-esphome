@@ -97,11 +97,12 @@ All the settings you are expected to change live in the `substitutions:` block a
 | `display_name` | `Pantalla` | Name of the display switch |
 | `showers_text` | `duchas` | Text on the display, under the showers left. No accents |
 | `bottom_text` | `fondo` | Text on the display, next to the probe temperature. No accents |
+| `heater_switch_entity` | `switch.termo` | Optional: Home Assistant switch of the water heater, shown as ON or OFF |
 | `power_entity` | `sensor.termo_potencia` | Optional: Home Assistant entity with the power of the water heater, in W |
 | `hot_water_entity` | `sensor.temperatura_agua_caliente` | Optional: temperature of the water that comes out |
 | `showers_entity` | `sensor.duchas_disponibles` | Optional: showers left |
 
-If the three optional entities don't exist, the display shows only the probe temperature.
+The four optional entities are independent: the display leaves out the ones that don't exist. With none of them, it shows only the probe temperature. See [What the display shows](#what-the-display-shows).
 
 ### `contador-agua-caliente.yaml`
 
@@ -141,7 +142,19 @@ These are the entity IDs with the default names. Home Assistant may add the area
 | Agua este año | `sensor.contador_agua_caliente_agua_este_ano` | Water this year | L, reset on January 1 |
 | Agua total | `sensor.contador_agua_caliente_agua_total` | Total water | L, never reset. The one to use in the Energy dashboard and in TankWise |
 
-The display turns on for 30 s at boot, when you press the **PRG** button, or with the switch.
+## What the display shows
+
+| Position | What it shows | Where it comes from |
+| --- | --- | --- |
+| Top left | `ON` or `OFF`: the switch of the water heater. Nothing if its state is unknown or unavailable | `heater_switch_entity` |
+| Top right | Power, in W | `power_entity` |
+| Large, bottom left | Temperature of the water that comes out or, without that data, of the probe | `hot_water_entity`, or the probe |
+| Right, middle | Showers left | `showers_entity` |
+| Bottom right | Temperature of the probe, at the bottom of the tank (*fondo*) | The probe |
+
+`ON` means that the switch is on, not that the water heater is heating: with the water hot, its thermostat cuts the power off.
+
+The display turns on for 30 s at boot, when you press the **PRG** button, or with the *Pantalla* switch.
 
 **If Home Assistant is down**, both boards keep working and don't restart (`reboot_timeout: 0s` in `api:`): the display still shows the probe temperature and the meter keeps counting. If a board restarts in the meantime, the meter doesn't know the time until Home Assistant is back, and a midnight reset can be missed.
 
@@ -151,7 +164,7 @@ The probe is in the thermostat's sheath, so it measures **the bottom of the tank
 
 ## TankWise (optional)
 
-[TankWise](https://github.com/horizonteroot/ha-tankwise) is a Home Assistant integration that estimates the temperature of the water that comes out and the liters left. With it, and with the package below, the display also shows both. **Without TankWise, everything here still works**: the display shows only the probe temperature (and the power, if you set `power_entity`).
+[TankWise](https://github.com/horizonteroot/ha-tankwise) is a Home Assistant integration that estimates the temperature of the water that comes out and the liters left. With it, and with the package below, the display also shows both. **Without TankWise, everything here still works**: the display shows only the probe temperature (and the switch and the power of the water heater, if you set `heater_switch_entity` and `power_entity`).
 
 ### Home Assistant package (optional)
 
