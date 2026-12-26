@@ -1,0 +1,68 @@
+# =====================================================================
+#  termo-esphome: the Home Assistant part of termo-sensor.yaml (optional)
+#
+#  How to install it: create the folder /config/packages, copy this file into it and, if you
+#  don't have it yet, add this to configuration.yaml:
+#
+#    homeassistant:
+#      packages: !include_dir_named packages
+#
+#  Check the configuration and restart Home Assistant.
+#
+#  Both sensors need the TankWise integration (https://github.com/horizonteroot/ha-tankwise).
+#  Without it, delete the "template" block: termo-sensor works just the same and its display
+#  shows only the probe. The automation at the end does not need TankWise.
+#
+#  TankWise entity IDs. They are in English whatever the language of Home Assistant (only the
+#  visible names are translated):
+#
+#    sensor.tankwise_outlet_temperature   "Estimated outlet temperature" / "Temperatura de salida estimada"
+#    sensor.tankwise_available_liters     "Hot water available" / "Agua caliente disponible"
+#
+#  Yours can be different if you renamed them, if you have more than one water heater in TankWise
+#  (the second one ends in _2) or if you first installed TankWise with a version older than 0.4.0.
+#  Check them in Settings > Devices & services > TankWise, and change them below (each one
+#  appears twice).
+# =====================================================================
+
+template:
+  - sensor:
+      # Water that comes out of the water heater, according to TankWise. Large on the display.
+      # The entity ID comes from the name: sensor.temperatura_agua_caliente. If you change the
+      # name, also change hot_water_entity in termo-sensor.yaml.
+      - name: "Temperatura agua caliente"   # English: "Hot water temperature"
+        unique_id: water_heater_hot_water_temperature
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        icon: mdi:water-thermometer
+        availability: "{{ has_value('sensor.tankwise_outlet_temperature') }}"
+        state: "{{ states('sensor.tankwise_outlet_temperature') | float(0) | round(0) }}"
+
+      # Showers left: the liters at shower temperature (40 °C by default) that TankWise
+      # calculates, divided by 50 L per shower. If your showers are shorter or longer, change
+      # the 50. The entity ID comes from the name: sensor.duchas_disponibles. If you change the
+      # name, also change showers_entity in termo-sensor.yaml.
+      - name: "Duchas disponibles"          # English: "Showers available"
+        unique_id: water_heater_showers_available
+        unit_of_measurement: "duchas"       # English: "showers"
+        state_class: measurement
+        icon: mdi:shower-head
+        availability: "{{ has_value('sensor.tankwise_available_liters') }}"
+        state: "{{ (states('sensor.tankwise_available_liters') | float(0) / 50) | round(1) }}"
+
+# Optional: turns the display on when motion is detected. It turns itself off after 30 s.
+# Change both entities to yours, or delete this block.
+automation:
+  - id: water_heater_display_on_motion
+    # English: "Water heater: turn the display on when motion is detected"
+    alias: "Termo: enciende la pantalla al detectar movimiento"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.movimiento_cuarto_termo   # your motion sensor
+        to: "on"
+    actions:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.termo_sensor_pantalla          # the "Pantalla" switch of termo-sensor

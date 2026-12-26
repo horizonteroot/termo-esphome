@@ -1,0 +1,62 @@
+name: Validate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ESPHOME_VERSION: "2026.12.2"
+
+jobs:
+  firmware:
+    name: Firmware (${{ matrix.file }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        file: [termo-sensor, contador-agua-caliente]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install ESPHome
+        run: pip install "esphome==${ESPHOME_VERSION}"
+      - name: Cache the toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/esphome
+            ~/.platformio
+          key: toolchain-${{ matrix.file }}-${{ env.ESPHOME_VERSION }}
+      - name: Test secrets
+        run: |
+          cat > secrets.yaml <<SECRETS
+          wifi_ssid: "test-network"
+          wifi_password: "test-password"
+          api_encryption_key: "$(openssl rand -base64 32)"
+          ota_password: "test-password"
+          ap_password: "test-password"
+          SECRETS
+      - name: Validate
+        run: esphome config ${{ matrix.file }}.yaml > /dev/null
+      - name: Compile
+        run: esphome compile ${{ matrix.file }}.yaml
+
+  home-assistant:
+    name: Home Assistant package (YAML syntax)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the syntax
+        run: |
+          pip install yamllint
+          yamllint -d "{extends: relaxed, rules: {line-length: disable}}" home-assistant

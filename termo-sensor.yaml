@@ -1,0 +1,193 @@
+# =====================================================================
+#  termo-esphome: water heater temperature sensor with a display
+#
+#  Reads the temperature of an electric water heater with a thermocouple placed in the
+#  thermostat's sheath, using an ESP32 with an OLED display and ESPHome.
+#
+#  Board:   Heltec WiFi Kit 32 (V1/V2, with a built-in 0.96" SSD1306 OLED display).
+#           The V3 (ESP32-S3) has another chip and other pins: this file does NOT work on it as is.
+#  Sensor:  type K thermocouple + MAX6675 board (SPI)
+#
+#  Wiring, MAX6675 -> board
+#    VCC -> 3V3   (NEVER 5V: SO would output 5 V and the ESP32 pins are 3.3 V only)
+#    GND -> GND
+#    SCK -> GPIO18
+#    SO  -> GPIO19
+#    CS  -> GPIO5
+#
+#  WARNING: a water heater works with 230 V mains and is full of water. Switch the power off at
+#  the breaker panel, and check that there is no voltage, before opening it. Do not touch, move
+#  or bypass the thermostat, the safety limiter or the safety valve. If in doubt, call a
+#  professional.
+#
+#  To get started, you only need to edit the "substitutions" block and your secrets.yaml.
+# =====================================================================
+
+substitutions:
+  # --- Device ---
+  name: termo-sensor                 # hostname / ESPHome node name
+  friendly_name: Termo Sensor        # name shown in Home Assistant. English: Water Heater Sensor
+
+  # --- Texts (Spanish by default, English next to each one) ---
+  # Entity names. Home Assistant builds the entity IDs from friendly_name and these names: if you
+  # change them, also change switch.termo_sensor_pantalla in the Home Assistant package.
+  temperature_name: "Temperatura"    # English: "Temperature"
+  display_name: "Pantalla"           # English: "Display"
+  # Texts drawn on the display. Keep them short and without accents: the default font of this
+  # file only has the basic Latin letters.
+  showers_text: "duchas"             # English: "showers"
+  bottom_text: "fondo"               # English: "bottom"
+
+  # --- Optional data from Home Assistant, shown on the display ---
+  # The last two are created by home-assistant/termo-sensor-home-assistant.yaml. Change these
+  # entity IDs to yours. If they don't exist, the display shows only the probe temperature.
+  power_entity: sensor.termo_potencia                    # power drawn by the water heater, in W
+  hot_water_entity: sensor.temperatura_agua_caliente     # temperature of the water that comes out
+  showers_entity: sensor.duchas_disponibles              # showers left
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  on_boot:
+    priority: -100
+    then:
+      - script.execute: wake_display
+
+esp32:
+  board: heltec_wifi_kit_32
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Fallback access point if it can't connect (captive portal)
+  ap:
+    ssid: "${friendly_name} Fallback"
+    password: !secret ap_password
+
+captive_portal:
+
+# --- Thermocouple -----------------------------------------------------
+spi:
+  clk_pin: GPIO18
+  miso_pin: GPIO19
+
+sensor:
+  # The MAX6675 reads in steps of 0.25 °C and is noisy. It is read every 10 s: the median removes
+  # single spikes and the moving average (about 1 min) smooths the rest. Publishes every 30 s.
+  - platform: max6675
+    id: probe_temperature
+    name: "${temperature_name}"
+    cs_pin: GPIO5
+    update_interval: 10s
+    filters:
+      - median:
+          window_size: 5
+          send_every: 1
+      - sliding_window_moving_average:
+          window_size: 6
+          send_every: 3
+
+  - platform: homeassistant
+    id: heater_power
+    entity_id: ${power_entity}
+    internal: true
+
+  - platform: homeassistant
+    id: hot_water
+    entity_id: ${hot_water_entity}
+    internal: true
+
+  - platform: homeassistant
+    id: showers
+    entity_id: ${showers_entity}
+    internal: true
+
+# --- Display: turns on for 30 s at boot or when the PRG button is pressed ---
+i2c:
+  sda: GPIO4
+  scl: GPIO15
+
+font:
+  - file: "gfonts://Roboto@500"
+    id: font_medium
+    size: 14
+  - file: "gfonts://Roboto@500"
+    id: font_large
+    size: 40
+  - file: "gfonts://Roboto@500"
+    id: font_small
+    size: 11
+
+display:
+  - platform: ssd1306_i2c
+    id: oled
+    model: "SSD1306 128x64"
+    address: 0x3C
+    reset_pin: GPIO16
+    lambda: |-
+      // Top right: power
+      if (id(heater_power).has_state() && !std::isnan(id(heater_power).state)) {
+        it.printf(127, 0, id(font_medium), TextAlign::TOP_RIGHT, "%.0f W", id(heater_power).state);
+      }
+      // Large: the water that comes out or, with no data, the probe
+      if (id(hot_water).has_state() && !std::isnan(id(hot_water).state)) {
+        it.printf(0, 63, id(font_large), TextAlign::BASELINE_LEFT, "%.0f°", id(hot_water).state);
+      } else if (id(probe_temperature).has_state()) {
+        it.printf(0, 63, id(font_large), TextAlign::BASELINE_LEFT, "%.0f°", id(probe_temperature).state);
+      }
+      // Right: showers left and the probe at the bottom of the tank
+      if (id(showers).has_state() && !std::isnan(id(showers).state)) {
+        it.printf(127, 17, id(font_medium), TextAlign::TOP_RIGHT, "%.1f", id(showers).state);
+        it.print(127, 32, id(font_small), TextAlign::TOP_RIGHT, "${showers_text}");
+      }
+      if (id(probe_temperature).has_state()) {
+        it.printf(127, 50, id(font_small), TextAlign::TOP_RIGHT, "%s %.0f°", "${bottom_text}", id(probe_temperature).state);
+      }
+
+script:
+  - id: wake_display
+    mode: restart
+    then:
+      - lambda: id(oled).turn_on();
+      - delay: 30s
+      - lambda: id(oled).turn_off();
+
+# Switch to turn the display on from Home Assistant (for example, with a motion sensor).
+# It turns itself off after 30 s.
+switch:
+  - platform: template
+    id: display_switch
+    name: "${display_name}"
+    icon: mdi:monitor
+    optimistic: false
+    restore_mode: DISABLED
+    lambda: return id(oled).is_on();
+    turn_on_action:
+      - script.execute: wake_display
+    turn_off_action:
+      - script.stop: wake_display
+      - lambda: id(oled).turn_off();
+
+binary_sensor:
+  - platform: gpio
+    id: prg_button
+    pin:
+      number: GPIO0
+      inverted: true
+      ignore_strapping_warning: true
+    filters:
+      - delayed_on: 10ms
+    on_press:
+      - script.execute: wake_display

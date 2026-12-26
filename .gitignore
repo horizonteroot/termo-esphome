@@ -1,0 +1,4 @@
+# Your own secrets: never publish them
+secrets.yaml
+# ESPHome build folder
+.esphome/

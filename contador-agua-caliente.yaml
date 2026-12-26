@@ -1,0 +1,218 @@
+# =====================================================================
+#  termo-esphome: hot water meter
+#
+#  A water meter with a pulse output, an ESP8266 and ESPHome. Counts the liters of the day, the
+#  week, the month, the year and the total.
+#
+#  Board:  Wemos D1 mini (ESP8266)
+#  Meter:  the one in the video is an old Sensus with the HRI-A1 pulse module, D=1
+#          (1 pulse = 1 liter). Any water meter with a dry contact or open collector output will
+#          do: adjust liters_per_pulse.
+#
+#  Wiring, HRI-A1 -> board
+#    White (pulses) -> D5 (GPIO14)
+#    Brown (ground) -> G  (GND)
+#    The HRI has its own battery: do NOT connect it to 3.3 V or 5 V.
+#
+#  IMPORTANT
+#    - On the outlet of the water heater, the meter must be rated for hot water.
+#    - A turbine flow sensor gives hundreds of pulses per liter. This file does not work with one
+#      as is: it is made for 1 or more liters per pulse.
+#    - Check the count: fill a 10 L bucket and see whether it adds 10.
+#
+#  WARNING: a water heater works with 230 V mains and is full of water. Switch the power off at
+#  the breaker panel, and check that there is no voltage, before working on it, and never switch
+#  it back on with the tank empty or half full. Do not touch, move or bypass the thermostat, the
+#  safety limiter or the safety valve. If in doubt, call a professional.
+#
+#  To get started, you only need to edit the "substitutions" block and your secrets.yaml.
+# =====================================================================
+
+substitutions:
+  # --- Device ---
+  name: contador-agua-caliente             # hostname / ESPHome node name
+  friendly_name: Contador Agua Caliente    # name shown in Home Assistant. English: Hot Water Meter
+
+  # --- Meter ---
+  pulse_pin: GPIO14          # D5 on the D1 mini
+  liters_per_pulse: "1"      # the D value of the HRI module (whole number)
+  initial_reading: "0"       # liters the meter shows today (only used the first time)
+
+  # --- Entity names (Spanish by default, English next to each one) ---
+  flow_name: "Caudal"                      # English: "Flow"
+  today_name: "Agua hoy"                   # English: "Water today"
+  week_name: "Agua esta semana"            # English: "Water this week"
+  month_name: "Agua este mes"              # English: "Water this month"
+  year_name: "Agua este año"               # English: "Water this year"
+  total_name: "Agua total"                 # English: "Total water"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp8266:
+  board: d1_mini
+  restore_from_flash: true
+
+# Saves the totals every hour, so as not to wear out the flash memory. After a power cut, at most
+# the last hour is lost.
+preferences:
+  flash_write_interval: 60min
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Fallback access point if it can't connect (captive portal)
+  ap:
+    ssid: "${friendly_name} AP"
+    password: !secret ap_password
+
+captive_portal:
+
+globals:
+  - id: liters_day
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: liters_week
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: liters_month
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: liters_year
+    type: int
+    restore_value: true
+    initial_value: "0"
+  - id: liters_total
+    type: int
+    restore_value: true
+    initial_value: ${initial_reading}
+
+sensor:
+  - platform: pulse_meter
+    name: "${flow_name}"
+    pin:
+      number: ${pulse_pin}
+      inverted: true
+      mode:
+        input: true
+        # Internal pull-up of the ESP8266 (weak). With an external one (10 kΩ from D5 to 3V3),
+        # set this to false. See docs/wiring.md.
+        pullup: true
+    unit_of_measurement: "L/min"
+    device_class: volume_flow_rate
+    state_class: measurement
+    accuracy_decimals: 2
+    internal_filter: 124ms   # the HRI pulse lasts 124 ms: rejects the bounces
+    timeout: 60s             # no pulses for 1 min: flow 0
+    filters:
+      - multiply: ${liters_per_pulse}
+    total:
+      id: pulses
+      internal: true
+      filters:
+        - lambda: |-
+            if (x > 0) {
+              id(liters_day) += ${liters_per_pulse};
+              id(liters_week) += ${liters_per_pulse};
+              id(liters_month) += ${liters_per_pulse};
+              id(liters_year) += ${liters_per_pulse};
+              id(liters_total) += ${liters_per_pulse};
+            }
+            return x;
+
+  - platform: template
+    name: "${today_name}"
+    unit_of_measurement: "L"
+    device_class: water
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: 15s
+    lambda: return id(liters_day);
+
+  - platform: template
+    name: "${week_name}"
+    unit_of_measurement: "L"
+    device_class: water
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: 15s
+    lambda: return id(liters_week);
+
+  - platform: template
+    name: "${month_name}"
+    unit_of_measurement: "L"
+    device_class: water
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: 15s
+    lambda: return id(liters_month);
+
+  - platform: template
+    name: "${year_name}"
+    unit_of_measurement: "L"
+    device_class: water
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: 15s
+    lambda: return id(liters_year);
+
+  # The one to use in the Energy dashboard and in TankWise
+  - platform: template
+    name: "${total_name}"
+    unit_of_measurement: "L"
+    device_class: water
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: 15s
+    lambda: return id(liters_total);
+
+# Reset at midnight. The time comes from Home Assistant.
+time:
+  - platform: homeassistant
+    on_time:
+      - seconds: 0
+        minutes: 0
+        hours: 0
+        then:
+          - globals.set:
+              id: liters_day
+              value: "0"
+      - seconds: 0
+        minutes: 0
+        hours: 0
+        days_of_week: MON
+        then:
+          - globals.set:
+              id: liters_week
+              value: "0"
+      - seconds: 0
+        minutes: 0
+        hours: 0
+        days_of_month: 1
+        then:
+          - globals.set:
+              id: liters_month
+              value: "0"
+      - seconds: 0
+        minutes: 0
+        hours: 0
+        days_of_month: 1
+        months: JAN
+        then:
+          - globals.set:
+              id: liters_year
+              value: "0"
