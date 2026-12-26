@@ -64,6 +64,9 @@ logger:
 api:
   encryption:
     key: !secret api_encryption_key
+  # Don't restart when Home Assistant is down (by default, ESPHome restarts every 15 min without
+  # it): the pulses that arrive during a restart are lost.
+  reboot_timeout: 0s
 
 ota:
   - platform: esphome

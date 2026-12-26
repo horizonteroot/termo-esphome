@@ -143,6 +143,8 @@ These are the entity IDs with the default names. Home Assistant may add the area
 
 The display turns on for 30 s at boot, when you press the **PRG** button, or with the switch.
 
+**If Home Assistant is down**, both boards keep working and don't restart (`reboot_timeout: 0s` in `api:`): the display still shows the probe temperature and the meter keeps counting. If a board restarts in the meantime, the meter doesn't know the time until Home Assistant is back, and a midnight reset can be missed.
+
 ## What the probe measures (and what it doesn't)
 
 The probe is in the thermostat's sheath, so it measures **the bottom of the tank, not the water that comes out**. Hot water stays at the top: the bottom can be cold while there is still plenty of hot water above, so this temperature alone **does not tell you how much hot water is left**.
@@ -187,7 +189,7 @@ Yours can be different if you renamed them, if you have more than one water heat
 | The meter counts too many liters, or none | The internal pull-up of the D1 mini may be too weak. Fit an external 10 kΩ resistor and set `pullup: false`, see [docs/wiring.md](docs/wiring.md#pull-up-resistor) |
 | With another meter, some pulses are missed or counted twice | `internal_filter` is set to the 124 ms pulse of the HRI. Adjust it to the pulse of your meter |
 | The meter lost some liters after a power cut | The totals are saved every hour, so as not to wear out the flash memory. At most the last hour is lost |
-| The board restarts every 15 minutes | It is the ESPHome default when Home Assistant is not connected |
+| The board restarts every 15 minutes | It has no WiFi. It is the ESPHome default, and it is kept so that the board recovers its connection by itself |
 | The Heltec boots but never finds your WiFi | Some clones have a 26 MHz crystal, see the [derivador-esphome wiring guide](https://github.com/horizonteroot/derivador-esphome/blob/main/docs/wiring.md#esp32-module-crystal) |
 
 ## Credits

@@ -51,7 +51,7 @@ esphome:
   on_boot:
     priority: -100
     then:
-      - script.execute: wake_display
+      - script.execute: turn_on_display
 
 esp32:
   board: heltec_wifi_kit_32
@@ -63,6 +63,9 @@ logger:
 api:
   encryption:
     key: !secret api_encryption_key
+  # Don't restart when Home Assistant is down (by default, ESPHome restarts every 15 min without
+  # it): the display must keep working.
+  reboot_timeout: 0s
 
 ota:
   - platform: esphome
@@ -157,7 +160,7 @@ display:
       }
 
 script:
-  - id: wake_display
+  - id: turn_on_display
     mode: restart
     then:
       - lambda: id(oled).turn_on();
@@ -175,9 +178,9 @@ switch:
     restore_mode: DISABLED
     lambda: return id(oled).is_on();
     turn_on_action:
-      - script.execute: wake_display
+      - script.execute: turn_on_display
     turn_off_action:
-      - script.stop: wake_display
+      - script.stop: turn_on_display
       - lambda: id(oled).turn_off();
 
 binary_sensor:
@@ -190,4 +193,4 @@ binary_sensor:
     filters:
       - delayed_on: 10ms
     on_press:
-      - script.execute: wake_display
+      - script.execute: turn_on_display
